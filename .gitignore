@@ -1,0 +1,19 @@
+# macOS
+.DS_Store
+
+# Python
+*.pyc
+__pycache__/
+uv.lock
+simulation_cache.pkl
+
+# LaTeX
+*.aux
+*.fdb_latexmk
+*.fls
+*.log
+*.synctex.gz
+*.pdf
+
+# Images
+*.png

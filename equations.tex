@@ -1,0 +1,140 @@
+\documentclass{article}
+\usepackage{amsmath}
+\usepackage{geometry}
+\geometry{a4paper, margin=1in}
+
+\title{Mathematical Models in the Cosmic Dust Simulation}
+\author{Cline}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\section{Introduction}
+This document outlines the key mathematical equations and models used in the cosmic dust simulation project. It is divided into two main sections, covering the back-tracing model and the more detailed Monte Carlo forward simulation.
+
+\section{Back-Tracing Model (\texttt{Main.py})}
+The back-tracing model works backward from a known sediment composition to infer the historical flux of cosmic dust.
+
+\subsection{Elemental Concentration in Sediment (\(\gamma\))}
+The core of this model is the equation for predicting the concentration of a given element (\(\gamma\)) in a sediment layer. It is a weighted average of the elemental concentrations from different sources, adjusted for survival rates.
+
+\begin{equation}
+    \gamma = \frac{\sum_{x \in \{A,C\}} \left( (1 - f_v) \left( \theta_x f_m f_{loss} + \theta_x (1 - f_m) \right) \beta_x \right) + (1 - \delta_{mod}) \beta_E}{\sum_{x \in \{A,C\}} \left( (1 - f_v) \left( \theta_x f_m f_{loss} + \theta_x (1 - f_m) \right) \right) + (1 - \delta_{mod})}
+\end{equation}
+where:
+\begin{itemize}
+    \item \(A, C, E\): Represent Asteroidal, Cometary, and Terrestrial sources.
+    \item \(\beta_x\): Concentration of the element from source \(x\).
+    \item \(\delta_{mod}\): Fraction of modern sediment composed of cosmic dust.
+    \item \(\theta_x = \epsilon_x \delta_{mod}\): The scaled flux fraction for source \(x\).
+    \item \(\epsilon_x\): The flux scaling factor (the value being optimized).
+    \item \(f_v, f_m, f_{loss}\): Empirical fractions for vaporization, melting, and volatile loss.
+\end{itemize}
+
+\subsection{Objective Function (Error Calculation)}
+The model is optimized by minimizing the sum of squared differences between the predicted gamma (\(\gamma_{model}\)) and the observed gamma (\(\gamma_{target}\)) for key elements (Phosphorus and Carbon).
+\begin{equation}
+    \text{Error} = E(\epsilon_A, \epsilon_C) = (\gamma_{P, model} - \gamma_{P, target})^2 + (\gamma_{C, model} - \gamma_{C, target})^2
+\end{equation}
+
+\subsection{Optimization via Gradient Descent}
+The process of finding the optimal flux scaling factors (\(\epsilon_A, \epsilon_C\)) that minimize the error function \(E\) is analogous to the backpropagation algorithm in neural networks. It uses an iterative optimization method called **gradient descent**.
+
+The core idea is to treat the error \(E\) as a landscape where the goal is to find the lowest point. The optimizer performs the following steps iteratively:
+
+\begin{enumerate}
+    \item \textbf{Calculate the Gradient (\(\nabla E\))}: At the current position (\(\epsilon_{A, curr}, \epsilon_{C, curr}\)), the optimizer computes the gradient of the error function. The gradient is a vector of partial derivatives that points in the direction of the steepest ascent (i.e., the fastest way to \textit{increase} the error).
+    \begin{equation}
+        \nabla E = \begin{bmatrix} \frac{\partial E}{\partial \epsilon_A} \\ \frac{\partial E}{\partial \epsilon_C} \end{bmatrix}
+    \end{equation}
+    
+    \item \textbf{Update the Parameters}: To minimize the error, the optimizer takes a step in the direction \textit{opposite} to the gradient. The size of the step is determined by a learning rate, \(\alpha\).
+    \begin{equation}
+        \begin{bmatrix} \epsilon_{A, next} \\ \epsilon_{C, next} \end{bmatrix} = \begin{bmatrix} \epsilon_{A, curr} \\ \epsilon_{C, curr} \end{bmatrix} - \alpha \nabla E
+    \end{equation}
+\end{enumerate}
+This process is repeated until the gradient is close to zero, indicating that a minimum has been reached. The L-BFGS-B algorithm used in the script is an advanced version of this, which efficiently approximates the gradient and determines an optimal step size \(\alpha\) at each iteration.
+
+\section{Monte Carlo Forward Model (\texttt{scudem5.py})}
+This model simulates the physics of a single particle entering the atmosphere.
+
+\subsection{Particle Geometry}
+The particle is assumed to be a sphere. Its geometry is derived from its mass \(m\) and density \(\rho_p\).
+\begin{align}
+    r_p &= \left( \frac{3m}{4\pi\rho_p} \right)^{1/3} \quad \text{(Radius)} \\
+    A &= \pi r_p^2 \quad \text{(Cross-sectional Area)} \\
+    S &= 4\pi r_p^2 \quad \text{(Surface Area)}
+\end{align}
+
+\subsection{Atmospheric Properties}
+\subsubsection{Sutherland's Law for Viscosity (\(\mu\))}
+\begin{equation}
+    \mu(T) = \mu_0 \left( \frac{T}{T_0} \right)^{1.5} \frac{T_0 + S}{T + S}
+\end{equation}
+
+\subsubsection{Mean Free Path (\(\lambda\))}
+\begin{equation}
+    \lambda = \frac{k_B T}{\sqrt{2}\pi d_{air}^2 p}
+\end{equation}
+where \(k_B\) is the Boltzmann constant, \(T\) is temperature, \(d_{air}\) is the effective molecular diameter of air, and \(p\) is pressure.
+
+\subsection{Aerodynamic and Regime Indicators}
+\begin{align}
+    \text{Re} &= \frac{\rho V_{rel} (2r_p)}{\mu} \quad \text{(Reynolds Number)} \\
+    \text{Ma} &= \frac{V_{rel}}{a} \quad \text{(Mach Number)} \\
+    \text{Kn} &= \frac{\lambda}{r_p} \quad \text{(Knudsen Number)}
+\end{align}
+
+\subsection{Drag Coefficient (\(C_D\))}
+The model uses a blended drag coefficient that transitions smoothly between the free-molecular (\(C_{D,fm}\)) and continuum (\(C_{D,cont}\)) regimes using a weighting factor \(w\) based on the Knudsen number.
+\begin{align}
+    w &= \frac{\text{Kn}}{1 + \text{Kn}} \\
+    C_{D,cont} &= \frac{24}{\text{Re}} (1 + 0.15 \text{Re}^{0.687}) \\
+    C_{D,fm} &\approx 2.0 \\
+    C_{D,blended} &= w \cdot C_{D,fm} + (1 - w) \cdot C_{D,cont}
+\end{align}
+
+\subsection{Heating Equations}
+\subsubsection{Convective Heating (\(q_{conv}\))}
+Similar to drag, heating is blended between the free-molecular (\(q_{fm}\)) and Sutton-Graves continuum (\(q_{sg}\)) models.
+\begin{align}
+    q_{fm} &= \frac{1}{2} K_{accom} \rho V_{rel}^3 \\
+    q_{sg} &= K_{SG} \sqrt{\frac{\rho}{r_p}} V_{rel}^3 \\
+    q_{conv,blended} &= w \cdot q_{fm} + (1 - w) \cdot q_{sg}
+\end{align}
+
+\subsubsection{Heat Balance (Particle Temperature)}
+The change in particle temperature is the balance between heat absorbed from convection (\(P_{in}\)) and heat lost to radiation (\(P_{rad}\)).
+\begin{align}
+    P_{in} &= \eta_{heat} \cdot q_{conv,blended} \cdot A_{heat} \\
+    P_{rad} &= \varepsilon \sigma_{SB} S (T_p^4 - T_{rad}^4) \\
+    \frac{dT}{dt} &= \frac{P_{in} - P_{rad}}{m c_p}
+\end{align}
+
+\subsection{Ablation (Mass Loss)}
+When the particle temperature \(T_p\) exceeds the ablation temperature \(T_{ablate}\), the net power surplus contributes to mass loss.
+\begin{equation}
+    \frac{dm}{dt} = - \frac{P_{in} - P_{rad}}{H_{ablate}} \quad (\text{if } T_p \ge T_{ablate} \text{ and } P_{in} > P_{rad})
+\end{equation}
+where \(H_{ablate}\) is the latent heat of ablation.
+
+\subsection{Equations of Motion}
+The particle's acceleration is the sum of gravitational acceleration and drag force.
+\begin{align}
+    \vec{a}_{grav} &= - \frac{GM_E \vec{r}}{|\vec{r}|^3} \\
+    \vec{F}_D &= - \frac{1}{2} \rho C_D A V_{rel}^2 \hat{w} \\
+    \frac{d\vec{v}}{dt} &= \vec{a}_{grav} + \frac{\vec{F}_D}{m}
+\end{align}
+
+\section{Simplified ODE System (\texttt{atmospheric\_model.py})}
+This file contains a simplified set of ODEs for initial modeling.
+\begin{align}
+    \rho(y) &= \rho_0 e^{-y/H} \quad \text{(Atmospheric Density)} \\
+    \frac{dy}{dt} &= -v \cos(\theta) \quad \text{(Altitude Change)} \\
+    \frac{dv}{dt} &= g_0 - \frac{F_D}{m} \quad \text{(Velocity Change)} \\
+    \frac{dT}{dt} &= \frac{Q_{in} - Q_{rad}}{m c_p} \quad \text{(Temperature Change)}
+\end{align}
+
+\end{document}
